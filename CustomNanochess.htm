@@ -46,12 +46,14 @@ class CustomNanoChess
 		this.I=[];
 		this.G=120;
 		//consts
-		this.x=10;
+		this.x=10;//board side size, but not sufficient
 		this.z=15;//used for bitmasking, clearing bits above the 4 least significant
 		this.M=10000;
 		this.l=[5,3,4,6,2,4,3,5,1,1,1,1,1,1,1,1,9,9,9,9,9,9,9,9,13,11,12,14,10,12,11,13,0,99,0,306,297,495,846,-1,0,1,2,2,1,0,-1,-1,1,-10,10,-11,-9,9,11,10,20,-9,-11,-10,-20,-21,-19,-12,-8,8,12,19,21];
 		//Explain:   Starting setup of board;black pieces up top,white moves first     .  P     N   B   R   Q . positionalbonus .  R-move   .B-move. OL . WP  .  blackpawn   .   knight-move offsets   .
 		//                                                      ^24                     ^32                                      ^47         ^51    ^53        ^57            ^61
+		this.mp=[4,4,this.#NkingVar[1],8,4,4,8];//move span (how many moves each piece has)
+		this.mi=[53,this.#NkingVar[0],61,51,47,47];//move index into the l array
 
 		this.l[35] = ParObj.KnightValue;//Knight value replacement
 		this.l[36] = ParObj.BishopValue;//Bishop value replacement
@@ -61,8 +63,10 @@ class CustomNanoChess
 		{
 			this.I[this.B-1]=this.B%this.x?(this.B/this.x%this.x<2|this.B%this.x<2?7:this.B/this.x&4?0:this.l[this.i++]|16):7;
 			/*
-			7 means "out of bounds". If the counter B is a multiple of 10, the previous square is a 7.
-			This covers the rightmost column of the larger board.
+			7 means "out of bounds". One can view B as a 1-indexed count of squares. (the leftside -1 syncs it up)
+			If the counter B is a multiple of 10, the working square is a 7. This covers the rightmost column of the larger board.
+			i starts at 0 and counts up only when a piece was put on the board, looks through the first part of l to know which one.
+			It adds 16 to each piece it places, representing unmoved (for the double-pawn move and castling)
 			*/
 		}
 		console.log(`CustomNanoChess created, AI plays with ${this.#AIside?"black":"white"}, plyDepth=${this.#PlyDepth}, Knights=${["ranging","normal"][this.#RidersVar-1]}, King=${["normal","knightlike","ferzlike"][0+ParObj?.Nking]}`);
@@ -92,8 +96,8 @@ class CustomNanoChess
 		const a = this.y?-this.x:this.x;
 
 		this.y^=8;
-		this.G++;
-		d=w||s&&s>=h&&this.X(0,0,0,21,0,0)>this.M;//check if king is in check; d initialized
+		this.G++;//advance pointer for keeping best move
+		d=w||s&&s>=h&&this.X(0,0,0,21,0,0)>this.M;//check if king is in check; d initialized. Recursion requirements: w=0,s!=0,s>=h
 		do
 		{
 			if(o=this.I[p=O])//o and p initialized
@@ -101,9 +105,9 @@ class CustomNanoChess
 				q=(o&this.z)^this.y;//q initialized; parenths added for readability
 				if(q<7)//valid squares are less than 7 so borders, being 7, are always ignored
 				{
-					A=[4,4,this.#NkingVar[1],8,4,4,8][q--];//Line was A=q--&2?8:4; A initialized; comparison returns true for 2,3 and 6; king, knight and queen respectively; piece-values bumped down (so pawns are 0 henceforth)
-					C=o-9&this.z?[53,this.#NkingVar[0],61,51,47,47][q]:57;//C initialized; array was [53,47,61,51,47,47]; movesets can be changed by changing these values
-					do
+					A=this.mp[q--];//Line was A=q--&2?8:4; A initialized; comparison returns true for 2,3 and 6; king, knight and queen respectively; piece-values bumped down (so pawns are 0 henceforth)
+					C=o-9&this.z?this.mi[q]:57;//C initialized; array was [53,47,61,51,47,47]; movesets can be changed by changing these values
+					do//the attached while may bump C up and A down
 					{
 						r=this.I[p+=this.l[C]];//r initialized
 						if(!w|p==w)
@@ -118,7 +122,7 @@ class CustomNanoChess
 								t=q|E-7?n:(n+=2,6^this.y);
 								while(n<=t)
 								{
-									L=r?this.l[r&7|32]-h-q:0;
+									L=r?this.l[r&7|32]-h-q:0;//L initialized, not used outside this while-block, could be a let here
 									if(s)
 									{
 										L+=(1-q?this.l[(p-p%this.x)/this.x+37]-this.l[(O-O%this.x)/this.x+37]+this.l[p%this.x+38]*(q?1:2)-this.l[O%this.x+38]+(o&16)/2:!!m*9)+(!q?!(this.I[p-1]^n)+!(this.I[p+1]^n)+this.l[n&7|32]-99+!!g*99+(A<2):0)+!(E^this.y^9);
@@ -160,9 +164,11 @@ class CustomNanoChess
 		return this.y^=8,this.G--,N+this.M*this.M&&N>-K+1924|d?N:0;
 	}
 
-	Y(s)
+	Y(s)//called only by clicking a square, s is square's id from 21 to 98. Simulate clicking by calling this.
 	{
-		this.i=(this.I[s]^this.y)&this.z;
+		this.i=(this.I[s]^this.y)&this.z;//i=id of piece.
+			//0=empty, 1-6 are black pieces, 9-14 are white pieces; this is true if white is to move
+			//8=empty, 1-6 are white pieces, 9-14 are black pieces; this is true if black is to move
 		if(this.i>8)
 		{
 			this.b=s;
